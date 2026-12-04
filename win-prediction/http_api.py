@@ -1,4 +1,4 @@
-"""Tiny JSON HTTP API over kalshi_core, for the React frontend in local dev.
+"""Tiny JSON HTTP API over kalshi_core and preview, for the React frontend in local dev.
 
 Run:  python http_api.py            (serves http://127.0.0.1:8000)
       PORT=9000 python http_api.py
@@ -7,6 +7,11 @@ Routes (responses are kalshi_core's dicts, unchanged):
   GET /api/win-probability[?date=YYYY-MM-DD]  -> home_win_probability()
   GET /api/upcoming[?days=N]                  -> upcoming_home_probabilities()
   GET /api/next-game                          -> next_home_game()
+  GET /api/preview                            -> preview.py's cached game preview
+
+/api/preview answers from .cache/preview.json right away and, when that is stale,
+regenerates it in a background thread (one at a time) so the slow language model
+never holds up a page load.
 
 In production the same functions would sit behind API Gateway + Lambda.
 Kalshi rejects browser requests, which is why the frontend can't call it directly.
@@ -16,12 +21,37 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
 import kalshi_core
+import preview
+
+_refresh_lock = threading.Lock()
+
+
+def _refresh_preview() -> None:
+    if not _refresh_lock.acquire(blocking=False):
+        return  # a refresh is already running
+    try:
+        preview.save(preview.generate())
+    except Exception as exc:  # never let a background refresh crash the server
+        print(f"preview refresh failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+    finally:
+        _refresh_lock.release()
+
+
+def get_preview() -> dict:
+    cached = preview.load()
+    if preview.is_stale(cached):
+        threading.Thread(target=_refresh_preview, daemon=True).start()
+    if cached:
+        return cached
+    return {"available": False, "reason": "Preview is being generated."}
 
 
 def _route(path: str, query: dict[str, list[str]]) -> dict | None:
@@ -32,6 +62,8 @@ def _route(path: str, query: dict[str, list[str]]) -> dict | None:
         return kalshi_core.upcoming_home_probabilities(int(q.get("days", 7)))
     if path == "/api/next-game":
         return kalshi_core.next_home_game()
+    if path == "/api/preview":
+        return get_preview()
     return None
 
 

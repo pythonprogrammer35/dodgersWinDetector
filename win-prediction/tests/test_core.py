@@ -93,6 +93,19 @@ def test_home_games_filters_away_and_final(schedule):
     assert dates == ["2026-09-22", "2026-09-23", "2026-09-24",
                      "2026-10-03", "2026-10-04", "2026-10-14", "2026-10-15"]
     assert games[0]["opponent"] == "San Diego Padres"
+    assert games[0]["when"] == "Tuesday, September 22, 2026 at 7:10 PM Pacific"
+    assert games[0]["start_time_tbd"] is False
+
+
+@respx.mock
+def test_tbd_start_time_is_not_shown_as_a_time(schedule):
+    g = schedule["dates"][1]["games"][0]  # Sep 22 vs SD
+    g["gameDate"] = "2026-09-22T10:33:00Z"  # MLB's placeholder: 3:33 AM Pacific
+    g["status"]["startTimeTBD"] = True
+    respx.get(f"{kc.MLB_BASE}/schedule").respond(json=schedule)
+    game = kc.get_dodgers_home_games(date(2026, 9, 20), 41)[1]
+    assert game["start_time_tbd"] is True
+    assert game["when"] == "Tuesday, September 22, 2026, start time TBD"
 
 
 @respx.mock

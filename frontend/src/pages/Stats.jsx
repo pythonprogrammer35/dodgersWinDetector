@@ -10,7 +10,7 @@ import {
   formatDate,
   formatTime,
 } from '../api/mlb.js';
-import { fetchNextWinProbability, fetchUpcomingProbabilities } from '../api/winProbability.js';
+import { fetchNextWinProbability, fetchPreview, fetchUpcomingProbabilities } from '../api/winProbability.js';
 
 const ordinal = (n) => {
   const v = Number(n);
@@ -69,13 +69,28 @@ export default function Stats({ session, onSignOut }) {
   );
 }
 
+// Short written preview from win-prediction/preview.py. Hidden unless available.
+function GamePreview() {
+  const { data } = useAsync(fetchPreview);
+  if (!data?.available || !data.text) return null;
+  const updated = new Date(data.generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return (
+    <figure className="preview">
+      <blockquote className="preview__text">{data.text}</blockquote>
+      <figcaption className="preview__meta">
+        {data.source === 'ai' ? 'AI preview' : 'Preview'} · from MLB &amp; Kalshi data · updated {updated}
+      </figcaption>
+    </figure>
+  );
+}
+
 function NextGame({ prob, nextGame }) {
   const p = prob.data;
   const available = p?.available === true;
   // Game details: from the probability response when it has them, else from MLB.
   const g = p?.game
-    ? { opponent: p.game.opponent, start: p.game.start_time_utc }
-    : nextGame.data && { opponent: nextGame.data.opponent, start: nextGame.data.start };
+    ? { opponent: p.game.opponent, start: p.game.start_time_utc, timeTBD: p.game.start_time_tbd === true }
+    : nextGame.data && { opponent: nextGame.data.opponent, start: nextGame.data.start, timeTBD: nextGame.data.timeTBD };
   const win = available ? p.dodgers_win_percent : null;
   const winRounded = win == null ? null : Math.round(win);
 
@@ -94,7 +109,7 @@ function NextGame({ prob, nextGame }) {
           </h2>
           {g && (
             <span className="muted">
-              {formatDate(g.start, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime(g.start)} PT · Dodger Stadium (home)
+              {formatDate(g.start, { weekday: 'short', month: 'short', day: 'numeric' })} · {g.timeTBD ? 'TBD' : `${formatTime(g.start)} PT`} · Dodger Stadium (home)
             </span>
           )}
         </div>
@@ -105,6 +120,8 @@ function NextGame({ prob, nextGame }) {
           </span>
         )}
       </div>
+
+      <GamePreview />
 
       {winRounded == null ? (
         <p className="winprob__empty" role="status">{reason}</p>
@@ -132,9 +149,9 @@ function NextGame({ prob, nextGame }) {
       )}
 
       <div className="drivers">
-        <h3 className="drivers__title">Kalshi market</h3>
-        {available ? (
+        {available && (
           <>
+            <h3 className="drivers__title">Kalshi market</h3>
             {[
               ['Best bid (YES)', p.yes_bid],
               ['Best ask (YES)', p.yes_ask],
@@ -151,8 +168,6 @@ function NextGame({ prob, nextGame }) {
               <span className="driver__wide">{p.volume == null ? '—' : Math.round(p.volume).toLocaleString()}</span>
             </div>
           </>
-        ) : (
-          <p className="muted small">Market details appear once Kalshi lists this game.</p>
         )}
         <p className="fineprint">
           {available && (p.method === 'bid_ask_midpoint' ? 'Midpoint of the bid/ask spread. ' : 'Last traded price. ')}
