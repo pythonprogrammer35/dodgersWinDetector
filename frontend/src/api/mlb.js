@@ -39,6 +39,7 @@ function toGame(g) {
     opponent: them.team.teamName || them.team.name,
     opponentAbbr: them.team.abbreviation,
     venue: g.venue?.name,
+    timeTBD: g.status.startTimeTBD === true,
     final: g.status.abstractGameState === 'Final',
     won: us.isWinner === true,
     ourScore: us.score,

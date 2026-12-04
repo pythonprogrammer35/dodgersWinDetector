@@ -16,3 +16,5 @@ async function getJson(path) {
 
 export const fetchNextWinProbability = () => getJson('/api/win-probability');
 export const fetchUpcomingProbabilities = (days = 14) => getJson(`/api/upcoming?days=${days}`);
+// Short written preview of the next home game (preview.py); { available, text, source, generated_at }.
+export const fetchPreview = () => getJson('/api/preview');
