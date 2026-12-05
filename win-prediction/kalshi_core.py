@@ -96,13 +96,22 @@ def get_dodgers_home_games(start: date, days: int) -> list[dict]:
                 continue
             start_utc = datetime.fromisoformat(g["gameDate"].replace("Z", "+00:00"))
             start_pt = start_utc.astimezone(PACIFIC)
+            official = g.get("officialDate", day.get("date"))
+            # MLB marks unscheduled times with startTimeTBD and a placeholder
+            # gameDate (often 3:33 AM Pacific); never present that as a real time.
+            tbd = bool(g.get("status", {}).get("startTimeTBD"))
             games.append(
                 {
                     "game_pk": g["gamePk"],
-                    "date": g.get("officialDate", day.get("date")),
+                    "date": official,
                     "start_time_utc": start_utc.isoformat(),
+                    "start_time_tbd": tbd,
                     # human-readable time so small LLMs quote it instead of misreading the UTC stamp
-                    "when": start_pt.strftime("%A, %B %-d, %Y at %-I:%M %p Pacific"),
+                    "when": (
+                        date.fromisoformat(official).strftime("%A, %B %-d, %Y, start time TBD")
+                        if tbd
+                        else start_pt.strftime("%A, %B %-d, %Y at %-I:%M %p Pacific")
+                    ),
                     "start_time_pacific": start_pt.isoformat(),
                     "opponent": g["teams"]["away"]["team"]["name"],
                     "game_number": g.get("gameNumber", 1),

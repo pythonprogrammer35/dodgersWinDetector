@@ -232,3 +232,8 @@ button, input { font: inherit; }
   .driver { grid-template-columns: 120px minmax(0, 1fr) 48px; gap: 10px; }
   .page__title { font-size: 36px; }
 }
+
+/* Game preview (Next home game card) */
+.preview { margin: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.preview__text { margin: 0; font-size: 17px; line-height: 1.5; color: var(--text-2); }
+.preview__meta { font-size: 13px; color: var(--muted); }

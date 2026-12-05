@@ -39,6 +39,21 @@ Sign-in is a development stub for now: any 6-digit code works.
 | `GET /api/win-probability[?date=YYYY-MM-DD]` | Win probability for the next home game, or for the given date |
 | `GET /api/upcoming[?days=N]` | Win probabilities for every home game in the next N days (1–30) |
 | `GET /api/next-game` | Next scheduled home game (no probability) |
+| `GET /api/preview` | Short written preview of the next home game (see below) |
+
+## AI game preview (MCP)
+
+The Next home game card shows a two-sentence preview written by a local Ollama
+model. `win-prediction/preview.py` gets the facts through the MCP tools, the model
+writes the text, and the text is then checked against the real data: the opponent,
+month, every percentage and any code must match. If it doesn't, a plain template
+sentence is used instead. Previews refresh hourly in the background, and the card
+hides the preview when Ollama isn't running.
+
+Needs `ollama serve` and the model (`ollama pull qwen2.5:7b`), or set
+`OLLAMA_MODEL` to one you have. The same MCP server also powers the terminal
+chatbot (`python client.py`), with tools for upcoming games, win probability,
+the last result, standings, and Panda Express promo status.
 
 ## Data sources
 
@@ -69,3 +84,4 @@ To point a production build at the deployed API, set `VITE_API_BASE_URL` (see
 - A real CAPTCHA on sign-in
 - Discount alerts by SMS and email (alert Lambda; SNS/Twilio for texts, SES for email). The dashboard tells users to check their texts
 - AWS deployment of the win-probability API
+- Previews in production (a scheduled Lambda calling Amazon Bedrock, saved to DynamoDB)
