@@ -3,7 +3,7 @@
 Prereqs: `ollama serve` running and `ollama pull qwen2.5:7b`.
 Run:     python client.py            (interactive)
          python client.py "Will the Dodgers win their next home game?"
-Env:     OLLAMA_MODEL (default qwen2.5:7b)
+Env:     OLLAMA_MODEL (default: qwen2.5:7b if downloaded, else an installed Qwen model)
 """
 
 from __future__ import annotations

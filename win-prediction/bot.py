@@ -1,7 +1,10 @@
 """Shared DodgerWin bot plumbing: a local Ollama model that answers using the MCP server.
 
 Used by client.py (interactive chatbot) and preview.py (scheduled game preview).
-Env: OLLAMA_MODEL (default qwen2.5:7b), OLLAMA_HOST, OLLAMA_TIMEOUT (seconds, default 120).
+Env: OLLAMA_MODEL, OLLAMA_HOST, OLLAMA_TIMEOUT (seconds, default 120).
+
+Model: OLLAMA_MODEL if set; otherwise qwen2.5:7b if it's downloaded; otherwise the
+largest installed Qwen model (they support tool calling), then any installed model.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import ollama
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+DEFAULT_MODEL = "qwen2.5:7b"
 SERVER = Path(__file__).with_name("server.py")
 MAX_TOOL_ROUNDS = 4
 
@@ -40,6 +43,40 @@ _ollama = ollama.Client(
     host=os.environ.get("OLLAMA_HOST") or None,
     timeout=float(os.environ.get("OLLAMA_TIMEOUT", "120")),
 )
+
+
+def requested_model() -> str:
+    return os.environ.get("OLLAMA_MODEL", "").strip() or DEFAULT_MODEL
+
+
+_announced: set[str] = set()
+
+
+def pick_model(installed: list) -> str:
+    """Choose a model from Ollama's installed list (see module docstring)."""
+    wanted = os.environ.get("OLLAMA_MODEL", "").strip()
+    if wanted:
+        return wanted
+    names = {m.model for m in installed}
+    if DEFAULT_MODEL in names or not installed:
+        return DEFAULT_MODEL
+
+    def is_qwen(m) -> bool:
+        family = getattr(getattr(m, "details", None), "family", "") or ""
+        return family.startswith("qwen") or m.model.startswith("qwen")
+
+    pool = [m for m in installed if is_qwen(m)] or list(installed)
+    return max(pool, key=lambda m: m.size or 0).model
+
+
+def resolve_model() -> str:
+    """The model to use right now. Re-checked each call, so pulling qwen2.5:7b later
+    takes effect without a restart."""
+    model = pick_model(_ollama.list().models)
+    if model != requested_model() and model not in _announced:
+        _announced.add(model)
+        print(f"bot: {DEFAULT_MODEL} isn't downloaded; using installed model {model}", file=sys.stderr)
+    return model
 
 
 def to_ollama_tools(mcp_tools) -> list[dict]:
@@ -87,8 +124,9 @@ async def ask(
     messages: list[ChatMessage],
     log_tools: bool = True,
 ) -> str:
+    model = resolve_model()
     for _ in range(MAX_TOOL_ROUNDS):
-        resp = _ollama.chat(model=MODEL, messages=messages, tools=tools)
+        resp = _ollama.chat(model=model, messages=messages, tools=tools)
         msg = resp.message
         messages.append(msg)
         if not msg.tool_calls:

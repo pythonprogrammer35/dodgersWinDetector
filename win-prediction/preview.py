@@ -23,7 +23,7 @@ import ollama
 
 import kalshi_core
 import mlb_core
-from bot import MODEL, SYSTEM_PROMPT, ask, connect, tool_result_text
+from bot import SYSTEM_PROMPT, ask, connect, requested_model, tool_result_text
 
 CACHE_FILE = Path(__file__).with_name(".cache") / "preview.json"
 MAX_AGE = timedelta(minutes=60)
@@ -158,7 +158,8 @@ def _root_cause(exc: BaseException) -> BaseException:
 
 def _describe(exc: BaseException) -> str:
     if isinstance(exc, ollama.ResponseError) and exc.status_code == 404:
-        return f"model {MODEL} isn't downloaded (run: ollama pull {MODEL})."
+        model = requested_model()
+        return f"model {model} isn't downloaded (run: ollama pull {model})."
     if isinstance(exc, (ConnectionError, httpx.ConnectError)):
         return "Ollama isn't running (start it with: ollama serve)."
     if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
