@@ -1,0 +1,13 @@
+/* Membership page only. Everything is prefixed `mem-` so it can't clash with other styles,
+   and it reuses your existing color variables. */
+.mem-perks { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-soft); }
+.mem-perk { display: flex; flex-direction: column; gap: 2px; padding: 14px 0; border-top: 1px solid var(--line-soft); }
+.mem-perk__title { font-weight: 600; }
+.mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.mem-btn { padding: 0 24px; }
+.mem-btn--quiet { background: transparent; color: var(--text); border: 1px solid var(--input-line); }
+.mem-btn--quiet:hover:not(:disabled) { background: var(--line-soft); }
+.mem-confirm { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; border: 1px solid var(--input-line); border-radius: 10px; }
+.mem-confirm p { margin: 0; }
+.mem-error { margin: 0 0 12px; color: var(--error); font-size: 16px; }
+.mem-retry { align-self: flex-start; padding: 0 24px; }
