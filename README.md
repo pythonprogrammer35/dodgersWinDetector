@@ -78,10 +78,3 @@ The target AWS architecture is described in the project documentation:
 To point a production build at the deployed API, set `VITE_API_BASE_URL` (see
 [frontend/.env.example](frontend/.env.example)).
 
-## Not built yet
-
-- Real SMS sign-in (`frontend/src/auth.js` is a stub)
-- A real CAPTCHA on sign-in
-- Discount alerts by SMS and email (alert Lambda; SNS/Twilio for texts, SES for email). The dashboard tells users to check their texts
-- AWS deployment of the win-probability API
-- Previews in production (a scheduled Lambda calling Amazon Bedrock, saved to DynamoDB)
