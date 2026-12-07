@@ -19,11 +19,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
-import ollama
 
 import kalshi_core
 import mlb_core
-from bot import SYSTEM_PROMPT, ask, connect, requested_model, tool_result_text
+
+# ollama and bot (MCP) are imported where they're used, so lambda_api.py can reuse
+# the fact checks and template here without packaging either.
 
 CACHE_FILE = Path(__file__).with_name(".cache") / "preview.json"
 MAX_AGE = timedelta(minutes=60)
@@ -136,6 +137,8 @@ async def _ai_text() -> str:
     Calling the tools ourselves (rather than letting the model choose) keeps small
     models from skipping them and inventing a game.
     """
+    from bot import SYSTEM_PROMPT, ask, connect, tool_result_text
+
     async with connect() as (session, _tools):
         results = {
             name: tool_result_text(await session.call_tool(name, {}))
@@ -157,6 +160,10 @@ def _root_cause(exc: BaseException) -> BaseException:
 
 
 def _describe(exc: BaseException) -> str:
+    import ollama
+
+    from bot import requested_model
+
     if isinstance(exc, ollama.ResponseError) and exc.status_code == 404:
         model = requested_model()
         return f"model {model} isn't downloaded (run: ollama pull {model})."
