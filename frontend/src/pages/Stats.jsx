@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import Logo from '../components/Logo.jsx';
 import UserMenu from '../components/UserMenu.jsx';
+import AlertsMenu from '../components/AlertsMenu.jsx';
 import useAsync from '../useAsync.js';
 import {
   currentSeason,
@@ -34,10 +35,7 @@ export default function Stats({ session, onSignOut }) {
           <Logo />
           <nav aria-label="Main" className="topbar__nav">
             <a href="#/stats" aria-current="page" className="nav-link nav-link--active">Game stats</a>
-            {/* TODO: My alerts page (alert history, pause/unsubscribe). Enable once it exists. */}
-            <button type="button" className="nav-link nav-link--soon" disabled title="Coming soon">
-              My alerts <span className="soon-tag">Soon</span>
-            </button>
+            <AlertsMenu email={session.email} />
             <UserMenu session={session} />
             <button type="button" className="nav-link" onClick={onSignOut}>Sign out</button>
           </nav>
