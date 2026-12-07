@@ -1,18 +1,25 @@
-// Accounts: create an account or sign in with email + password, then confirm with
-// a 6-digit SMS code.
+// Accounts, backed by the Amazon Cognito user pool (see .env for the IDs).
 //
-// DEV STUB: there is no auth backend yet.
-// - Accounts (name, email, phone — never the password) are kept in this browser's
-//   localStorage so sign-in can find them. Passwords are length-checked only.
-// - Any 6-digit code is accepted.
-// Replace signIn / createAccount / verifyCode / resendCode with the real calls
-// (e.g. Cognito with SMS MFA via API Gateway). The UI depends only on their
-// signatures and on them throwing an Error with a user-facing message.
+// - Create account: SignUp → Cognito emails a 6-digit code → ConfirmSignUp, then we
+//   sign in with the same password. Confirming runs the pool's PostConfirmation
+//   Lambda (DodgerWin-Subscriber), which adds the subscriber to DynamoDB.
+// - Sign in: email + password (USER_PASSWORD_AUTH). The pool has MFA off, so there's
+//   no code step, unless the account was never confirmed: then a new code is emailed.
+//
+// Calls Cognito's public JSON API with fetch; no AWS SDK needed. The app client has
+// no secret, which is what a browser app requires. The UI depends only on these
+// functions and on them throwing an Error with a user-facing message.
 
+const REGION = import.meta.env.VITE_COGNITO_REGION || 'us-east-1';
+const CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID;
+const ENDPOINT = `https://cognito-idp.${REGION}.amazonaws.com/`;
 const SESSION_KEY = 'dodgerwin.session';
-const DEV_ACCOUNTS_KEY = 'dodgerwin.devAccounts';
+const REFRESH_EARLY_MS = 60 * 1000;
 
-// The sign-in or sign-up waiting for its SMS code (kept in memory only).
+export const AUTH_IS_STUB = false;
+
+// The sign-up (or unconfirmed sign-in) waiting for its email code. In memory only,
+// so the password never touches storage.
 let pending = null;
 
 export function normalizePhone(input) {
@@ -31,49 +38,144 @@ export function isValidEmail(input) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.trim());
 }
 
-// User-facing reason the password can't be used, or null if it's fine.
+export const PASSWORD_HINT = '8+ characters with an uppercase letter, a lowercase letter, a number and a symbol.';
+
+// Mirrors the user pool's password policy. User-facing reason, or null if it's fine.
 export function passwordProblem(password) {
   if (!password) return 'Enter a password.';
   if (password.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[A-Z]/.test(password)) return 'Add an uppercase letter to your password.';
+  if (!/[a-z]/.test(password)) return 'Add a lowercase letter to your password.';
+  if (!/[0-9]/.test(password)) return 'Add a number to your password.';
+  if (!/[^A-Za-z0-9]/.test(password)) return 'Add a symbol (like ! or #) to your password.';
   return null;
 }
 
 const normalizeEmail = (email) => email.trim().toLowerCase();
-const delay = () => new Promise((r) => setTimeout(r, 400));
 
-function loadAccounts() {
+// ---- Cognito API -------------------------------------------------------------
+
+const MESSAGES = {
+  NotAuthorizedException: 'Incorrect email or password.',
+  UserNotFoundException: 'Incorrect email or password.',
+  UsernameExistsException: 'An account already uses that email. Sign in instead.',
+  CodeMismatchException: 'That code isn’t right. Check the email and try again.',
+  ExpiredCodeException: 'That code expired. Use “Resend code” to get a new one.',
+  InvalidPasswordException: PASSWORD_HINT,
+  LimitExceededException: 'Too many attempts. Wait a few minutes and try again.',
+  TooManyRequestsException: 'Too many attempts. Wait a few minutes and try again.',
+  TooManyFailedAttemptsException: 'Too many attempts. Wait a few minutes and try again.',
+  CodeDeliveryFailureException: 'We couldn’t send the code. Check the email address and try again.',
+  UserLambdaValidationException: 'Your account was confirmed, but we couldn’t finish setting it up. Try signing in.',
+};
+
+async function cognito(action, body) {
+  if (!CLIENT_ID) throw new Error('Sign-in isn’t configured (VITE_COGNITO_CLIENT_ID is missing).');
+  let res;
   try {
-    return JSON.parse(localStorage.getItem(DEV_ACCOUNTS_KEY)) || {};
+    res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': `AWSCognitoIdentityProviderService.${action}`,
+      },
+      body: JSON.stringify({ ClientId: CLIENT_ID, ...body }),
+    });
   } catch {
-    return {};
+    throw new Error('Can’t reach the sign-in service. Check your connection and try again.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return data;
+
+  const type = String(data.__type || '').split('#').pop();
+  const err = new Error(MESSAGES[type] || data.message || 'Something went wrong. Try again.');
+  err.code = type;
+  throw err;
+}
+
+function decodeJwt(token) {
+  const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  const json = decodeURIComponent(
+    atob(part)
+      .split('')
+      .map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))
+      .join(''),
+  );
+  return JSON.parse(json);
+}
+
+// ---- Session storage ---------------------------------------------------------
+
+function saveSession(session) {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    /* storage unavailable: session lasts for this page load only */
+  }
+  memorySession = session;
+}
+
+let memorySession = null;
+
+function loadSession() {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY)) || memorySession;
+  } catch {
+    return memorySession;
   }
 }
 
-function saveAccount(account) {
-  try {
-    localStorage.setItem(DEV_ACCOUNTS_KEY, JSON.stringify({ ...loadAccounts(), [account.email]: account }));
-  } catch {
-    /* storage unavailable: the account lasts for this page load only */
+// Turn Cognito's AuthenticationResult into the session the UI reads
+// (name, email, phone, signedInAt) plus the tokens.
+function sessionFrom(result, previous = null) {
+  const claims = decodeJwt(result.IdToken);
+  return {
+    name: claims.name || '',
+    email: claims.email || '',
+    phone: claims.phone_number || '',
+    signedInAt: previous?.signedInAt || new Date().toISOString(),
+    idToken: result.IdToken,
+    accessToken: result.AccessToken,
+    refreshToken: result.RefreshToken || previous?.refreshToken,
+    expiresAt: Date.now() + result.ExpiresIn * 1000,
+  };
+}
+
+async function passwordSignIn(email, password) {
+  const data = await cognito('InitiateAuth', {
+    AuthFlow: 'USER_PASSWORD_AUTH',
+    AuthParameters: { USERNAME: email, PASSWORD: password },
+  });
+  if (!data.AuthenticationResult) {
+    throw new Error(`This account needs a sign-in step the site doesn’t support yet (${data.ChallengeName}).`);
   }
+  const session = sessionFrom(data.AuthenticationResult);
+  saveSession(session);
+  return session;
 }
 
-// Where the code went, for "Sent to …": e.g. "+1 (•••) •••-0123".
-function maskedPhone(phone) {
-  return `+1 (•••) •••-${phone.slice(-4)}`;
-}
+// ---- Public API used by the pages ---------------------------------------------
 
-/** Sign in with email + password; texts a code. Returns { sentTo }. */
+/**
+ * Sign in with email + password.
+ * Returns { session } when signed in, or { sentTo } when the account still has to
+ * confirm its email (a new code was sent; finish with verifyCode).
+ */
 export async function signIn(email, password) {
   if (!isValidEmail(email)) throw new Error('Enter a valid email address.');
   if (!password) throw new Error('Enter your password.');
-  await delay();
-  const account = loadAccounts()[normalizeEmail(email)];
-  if (!account) throw new Error('No account uses that email. Check it, or create an account.');
-  pending = { account, isNew: false };
-  return { sentTo: maskedPhone(account.phone) };
+  const username = normalizeEmail(email);
+  try {
+    return { session: await passwordSignIn(username, password) };
+  } catch (e) {
+    if (e.code !== 'UserNotConfirmedException') throw e;
+    const data = await cognito('ResendConfirmationCode', { Username: username });
+    pending = { username, password };
+    return { sentTo: data.CodeDeliveryDetails?.Destination || username };
+  }
 }
 
-/** Create an account; texts a code to confirm the phone. Returns { sentTo }. */
+/** Create an account; Cognito emails a code to confirm it. Returns { sentTo }. */
 export async function createAccount({ name, email, phone, password }) {
   if (!name.trim()) throw new Error('Enter your name.');
   if (!isValidEmail(email)) throw new Error('Enter a valid email address.');
@@ -81,47 +183,70 @@ export async function createAccount({ name, email, phone, password }) {
   if (!digits) throw new Error('Enter a 10-digit US mobile number.');
   const problem = passwordProblem(password);
   if (problem) throw new Error(problem);
-  await delay();
-  const key = normalizeEmail(email);
-  if (loadAccounts()[key]) throw new Error('An account already uses that email. Sign in instead.');
-  pending = { account: { name: name.trim(), email: key, phone: '+1' + digits }, isNew: true };
-  return { sentTo: `+1 ${formatPhone(digits)}` };
+
+  const username = normalizeEmail(email);
+  const data = await cognito('SignUp', {
+    Username: username,
+    Password: password,
+    UserAttributes: [
+      { Name: 'email', Value: username },
+      { Name: 'name', Value: name.trim() },
+      { Name: 'phone_number', Value: '+1' + digits },
+    ],
+  });
+  if (data.UserConfirmed) {
+    return { session: await passwordSignIn(username, password) };
+  }
+  pending = { username, password };
+  return { sentTo: data.CodeDeliveryDetails?.Destination || username };
 }
 
 export async function resendCode() {
   if (!pending) throw new Error('Start again to get a new code.');
-  await delay();
+  await cognito('ResendConfirmationCode', { Username: pending.username });
 }
 
-/** Check the SMS code; on success saves the account (if new) and starts a session. */
+/** Confirm the emailed code, then sign in. Returns the session. */
 export async function verifyCode(code) {
   if (!/^\d{6}$/.test(code)) throw new Error('Enter all 6 digits of the code.');
   if (!pending) throw new Error('Your code expired. Start again.');
-  await delay();
-  const { account, isNew } = pending;
-  if (isNew) saveAccount(account);
+  const { username, password } = pending;
+  await cognito('ConfirmSignUp', { Username: username, ConfirmationCode: code });
   pending = null;
-  const session = { ...account, signedInAt: new Date().toISOString() };
-  try {
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  } catch {
-    /* storage unavailable: session lasts for this page load only */
-  }
-  return session;
+  return passwordSignIn(username, password);
 }
 
 export function getSession() {
+  const s = loadSession();
+  return s?.refreshToken ? s : null;
+}
+
+/** A valid access token for our APIs, refreshed if it's about to expire; null if signed out. */
+export async function getAccessToken() {
+  const s = getSession();
+  if (!s) return null;
+  if (s.expiresAt - REFRESH_EARLY_MS > Date.now()) return s.accessToken;
   try {
-    return JSON.parse(sessionStorage.getItem(SESSION_KEY)) || null;
+    const data = await cognito('InitiateAuth', {
+      AuthFlow: 'REFRESH_TOKEN_AUTH',
+      AuthParameters: { REFRESH_TOKEN: s.refreshToken },
+    });
+    const next = sessionFrom(data.AuthenticationResult, s);
+    saveSession(next);
+    return next.accessToken;
   } catch {
     return null;
   }
 }
 
 export function signOut() {
+  const s = loadSession();
+  memorySession = null;
   try {
-    sessionStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(SESSION_KEY);
   } catch {
     /* ignore */
   }
+  // Invalidate the refresh token too; the UI doesn't wait for it.
+  if (s?.refreshToken) cognito('RevokeToken', { Token: s.refreshToken }).catch(() => {});
 }
