@@ -9,18 +9,16 @@
 // payment: a paid plan needs a payment provider on the backend before the button
 // charges anyone.
 //
-// Demo mode: with no Cognito pool configured, the choice is kept in sessionStorage so
-// the page works without a backend.
+// Demo mode: no membership API is deployed yet (DodgerWin-Subscription-API's
+// /subscription is the email-alert setting, not membership). Until one exists and
+// VITE_MEMBERSHIP_API_BASE_URL is set, the choice is kept in sessionStorage so the
+// page works without a backend.
 
 import * as auth from '../auth.js';
 
-// Works with the original stub auth.js (no token function: demo mode) and with the
-// Cognito version of auth.js (exports AUTH_IS_STUB and getAccessToken).
-const isDemo = () => auth.AUTH_IS_STUB === undefined || auth.AUTH_IS_STUB === true;
-const getToken = () =>
-  typeof auth.getAccessToken === 'function' ? auth.getAccessToken() : Promise.resolve(null);
-
-const BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const BASE = (import.meta.env.VITE_MEMBERSHIP_API_BASE_URL || '').replace(/\/$/, '');
+const isDemo = () => !BASE || auth.AUTH_IS_STUB !== false;
+const getToken = () => auth.getAccessToken();
 const PATH = '/api/membership';
 const TIMEOUT_MS = 10000;
 const DEV_KEY = 'dodgerwin.memberSince';

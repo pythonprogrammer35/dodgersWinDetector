@@ -5,6 +5,7 @@ import {
   formatPhone,
   isValidEmail,
   normalizePhone,
+  PASSWORD_HINT,
   passwordProblem,
   resendCode,
   signIn,
@@ -27,7 +28,8 @@ const MailIcon = () => (
 const EMPTY_CODE = ['', '', '', '', '', ''];
 
 // mode: 'signin' (email + password) or 'signup' (name, email, phone, password).
-// Both continue to the same SMS-code step.
+// Sign-up continues to an emailed-code step; sign-in only does when the account
+// hasn't confirmed its email yet.
 export default function Login({ mode, onSignedIn }) {
   const isSignup = mode === 'signup';
   const [step, setStep] = useState('form');
@@ -70,6 +72,11 @@ export default function Login({ mode, onSignedIn }) {
       const result = isSignup
         ? await createAccount({ name, email, phone, password })
         : await signIn(email, password);
+      if (result.session) {
+        setPassword('');
+        onSignedIn(result.session);
+        return;
+      }
       setSentTo(result.sentTo);
       setDigits(EMPTY_CODE);
       setNotice('');
@@ -135,12 +142,12 @@ export default function Login({ mode, onSignedIn }) {
           {step === 'form' ? (
             <form className="stack-28" onSubmit={submitForm} noValidate>
               <div className="stack-8">
-                <span className="eyebrow">Step 1 of 2</span>
+                {isSignup && <span className="eyebrow">Step 1 of 2</span>}
                 <h2 className="display login__title">{isSignup ? 'Create account' : 'Sign in'}</h2>
                 <p className="muted">
                   {isSignup
-                    ? "We'll text a 6-digit code to verify your number."
-                    : "We'll text a 6-digit code to your phone to confirm it's you."}
+                    ? "We'll email you a 6-digit code to confirm your account."
+                    : 'Use the email and password you signed up with.'}
                 </p>
               </div>
 
@@ -224,13 +231,13 @@ export default function Login({ mode, onSignedIn }) {
                     {showPassword ? 'Hide' : 'Show'}
                   </button>
                 </div>
-                {isSignup && <span id="password-hint" className="field-hint">At least 8 characters.</span>}
+                {isSignup && <span id="password-hint" className="field-hint">{PASSWORD_HINT}</span>}
               </div>
 
               {error && <p id="login-error" className="form-error" role="alert">{error}</p>}
 
               <button type="submit" className="btn btn--primary" disabled={busy}>
-                {busy ? 'Sending…' : isSignup ? 'Create account' : 'Sign in'}
+                {busy ? (isSignup ? 'Creating…' : 'Signing in…') : isSignup ? 'Create account' : 'Sign in'}
               </button>
 
               <p className="muted center">
@@ -245,8 +252,8 @@ export default function Login({ mode, onSignedIn }) {
             <form className="stack-28" onSubmit={submitCode} noValidate>
               <div className="stack-8">
                 <span className="eyebrow">Step 2 of 2</span>
-                <h2 className="display login__title">Enter your code</h2>
-                <p className="muted">Sent to {sentTo}</p>
+                <h2 className="display login__title">Check your email</h2>
+                <p className="muted">We sent a 6-digit code to {sentTo}. It can take a minute; check spam too.</p>
               </div>
 
               <fieldset className="otp">
@@ -275,7 +282,7 @@ export default function Login({ mode, onSignedIn }) {
               {notice && <p className="form-notice" role="status">{notice}</p>}
 
               <button type="submit" className="btn btn--primary" disabled={busy}>
-                {busy ? 'Verifying…' : isSignup ? 'Verify & create account' : 'Verify & sign in'}
+                {busy ? 'Verifying…' : 'Verify & sign in'}
               </button>
 
               <div className="login__links">
