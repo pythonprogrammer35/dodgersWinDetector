@@ -1,6 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo.jsx';
-import { formatPhone, isValidEmail, normalizePhone, sendCode, verifyCode } from '../auth.js';
+import {
+  createAccount,
+  formatPhone,
+  isValidEmail,
+  normalizePhone,
+  passwordProblem,
+  resendCode,
+  signIn,
+  verifyCode,
+} from '../auth.js';
 
 const LockIcon = () => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -15,17 +24,33 @@ const MailIcon = () => (
   </svg>
 );
 
-export default function Login({ onSignedIn }) {
-  const [step, setStep] = useState('phone');
+const EMPTY_CODE = ['', '', '', '', '', ''];
+
+// mode: 'signin' (email + password) or 'signup' (name, email, phone, password).
+// Both continue to the same SMS-code step.
+export default function Login({ mode, onSignedIn }) {
+  const isSignup = mode === 'signup';
+  const [step, setStep] = useState('form');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [human, setHuman] = useState(false);
-  const [digits, setDigits] = useState(['', '', '', '', '', '']);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [sentTo, setSentTo] = useState('');
+  const [digits, setDigits] = useState(EMPTY_CODE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const digitRefs = useRef([]);
+
+  // Switching between Sign in and Create account starts that form fresh.
+  useEffect(() => {
+    setStep('form');
+    setError('');
+    setNotice('');
+    setPassword('');
+    setShowPassword(false);
+  }, [mode]);
 
   async function run(fn) {
     setBusy(true);
@@ -39,16 +64,14 @@ export default function Login({ onSignedIn }) {
     }
   }
 
-  function submitPhone(e) {
+  function submitForm(e) {
     e.preventDefault();
-    const d = normalizePhone(phone);
-    if (!name.trim()) return setError('Enter your name.');
-    if (!isValidEmail(email)) return setError('Enter a valid email address.');
-    if (!d) return setError('Enter a 10-digit US mobile number.');
-    if (!human) return setError('Please confirm you’re not a robot.');
     run(async () => {
-      await sendCode(d);
-      setDigits(['', '', '', '', '', '']);
+      const result = isSignup
+        ? await createAccount({ name, email, phone, password })
+        : await signIn(email, password);
+      setSentTo(result.sentTo);
+      setDigits(EMPTY_CODE);
       setNotice('');
       setStep('code');
       setTimeout(() => digitRefs.current[0]?.focus(), 0);
@@ -58,7 +81,8 @@ export default function Login({ onSignedIn }) {
   function submitCode(e) {
     e.preventDefault();
     run(async () => {
-      const session = await verifyCode('+1' + normalizePhone(phone), digits.join(''), name.trim(), email.trim());
+      const session = await verifyCode(digits.join(''));
+      setPassword('');
       onSignedIn(session);
     });
   }
@@ -84,6 +108,8 @@ export default function Login({ onSignedIn }) {
     if (e.key === 'ArrowRight' && i < 5) digitRefs.current[i + 1]?.focus();
   }
 
+  const describedBy = error ? 'login-error' : undefined;
+
   return (
     <div className="login">
       <section className="login__hero">
@@ -106,29 +132,35 @@ export default function Login({ onSignedIn }) {
 
       <main className="login__main">
         <div className="login__panel">
-          {step === 'phone' ? (
-            <form className="stack-28" onSubmit={submitPhone} noValidate>
+          {step === 'form' ? (
+            <form className="stack-28" onSubmit={submitForm} noValidate>
               <div className="stack-8">
                 <span className="eyebrow">Step 1 of 2</span>
-                <h2 className="display login__title">Sign in</h2>
-                <p className="muted">We'll text a 6-digit code to verify it's you.</p>
+                <h2 className="display login__title">{isSignup ? 'Create account' : 'Sign in'}</h2>
+                <p className="muted">
+                  {isSignup
+                    ? "We'll text a 6-digit code to verify your number."
+                    : "We'll text a 6-digit code to your phone to confirm it's you."}
+                </p>
               </div>
 
-              <div className="stack-8">
-                <label htmlFor="name" className="field-label">Name</label>
-                <input
-                  id="name"
-                  className="input"
-                  type="text"
-                  autoComplete="name"
-                  maxLength={60}
-                  placeholder="Your name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  aria-invalid={!!error && !name.trim()}
-                  aria-describedby={error ? 'login-error' : undefined}
-                />
-              </div>
+              {isSignup && (
+                <div className="stack-8">
+                  <label htmlFor="name" className="field-label">Name</label>
+                  <input
+                    id="name"
+                    className="input"
+                    type="text"
+                    autoComplete="name"
+                    maxLength={60}
+                    placeholder="Your name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    aria-invalid={!!error && !name.trim()}
+                    aria-describedby={describedBy}
+                  />
+                </div>
+              )}
 
               <div className="stack-8">
                 <label htmlFor="email" className="field-label">Email</label>
@@ -136,57 +168,85 @@ export default function Login({ onSignedIn }) {
                   id="email"
                   className="input"
                   type="email"
-                  autoComplete="email"
+                  autoComplete={isSignup ? 'email' : 'username'}
                   inputMode="email"
                   maxLength={254}
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   aria-invalid={!!error && !isValidEmail(email)}
-                  aria-describedby={error ? 'login-error' : undefined}
+                  aria-describedby={describedBy}
                 />
               </div>
 
-              <div className="stack-8">
-                <label htmlFor="phone" className="field-label">Mobile number</label>
-                <div className="phone-row">
-                  <span className="input-prefix">+1</span>
-                  <input
-                    id="phone"
-                    className="input"
-                    type="tel"
-                    autoComplete="tel-national"
-                    inputMode="tel"
-                    placeholder="(555) 555-0123"
-                    value={phone}
-                    onChange={(e) => setPhone(formatPhone(e.target.value))}
-                    aria-invalid={!!error && !normalizePhone(phone)}
-                    aria-describedby={error ? 'login-error' : undefined}
-                  />
+              {isSignup && (
+                <div className="stack-8">
+                  <label htmlFor="phone" className="field-label">Mobile number</label>
+                  <div className="phone-row">
+                    <span className="input-prefix">+1</span>
+                    <input
+                      id="phone"
+                      className="input"
+                      type="tel"
+                      autoComplete="tel-national"
+                      inputMode="tel"
+                      placeholder="(555) 555-0123"
+                      value={phone}
+                      onChange={(e) => setPhone(formatPhone(e.target.value))}
+                      aria-invalid={!!error && !normalizePhone(phone)}
+                      aria-describedby={describedBy}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Placeholder until a real CAPTCHA widget (see project doc) is wired in. */}
-              <div className="captcha">
-                <input id="human" type="checkbox" checked={human} onChange={(e) => setHuman(e.target.checked)} />
-                <label htmlFor="human">I'm not a robot</label>
-                <span className="captcha__tag">CAPTCHA</span>
+              <div className="stack-8">
+                <label htmlFor="password" className="field-label">Password</label>
+                <div className="password-row">
+                  <input
+                    id="password"
+                    className="input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={isSignup ? 'new-password' : 'current-password'}
+                    maxLength={128}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    aria-invalid={!!error && (isSignup ? !!passwordProblem(password) : !password)}
+                    aria-describedby={[isSignup && 'password-hint', describedBy].filter(Boolean).join(' ') || undefined}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-pressed={showPassword}
+                    aria-controls="password"
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {isSignup && <span id="password-hint" className="field-hint">At least 8 characters.</span>}
               </div>
 
               {error && <p id="login-error" className="form-error" role="alert">{error}</p>}
 
               <button type="submit" className="btn btn--primary" disabled={busy}>
-                {busy ? 'Sending…' : 'Send code'}
+                {busy ? 'Sending…' : isSignup ? 'Create account' : 'Sign in'}
               </button>
 
-              <p className="muted center">New here? Enter your number above — we'll create your account when you verify.</p>
+              <p className="muted center">
+                {isSignup ? (
+                  <>Already have an account? <a href="#/login">Sign in</a></>
+                ) : (
+                  <>New here? <a href="#/signup">Create an account</a></>
+                )}
+              </p>
             </form>
           ) : (
             <form className="stack-28" onSubmit={submitCode} noValidate>
               <div className="stack-8">
                 <span className="eyebrow">Step 2 of 2</span>
                 <h2 className="display login__title">Enter your code</h2>
-                <p className="muted">Sent to +1 {formatPhone(phone)}</p>
+                <p className="muted">Sent to {sentTo}</p>
               </div>
 
               <fieldset className="otp">
@@ -215,18 +275,18 @@ export default function Login({ onSignedIn }) {
               {notice && <p className="form-notice" role="status">{notice}</p>}
 
               <button type="submit" className="btn btn--primary" disabled={busy}>
-                {busy ? 'Verifying…' : 'Verify & sign in'}
+                {busy ? 'Verifying…' : isSignup ? 'Verify & create account' : 'Verify & sign in'}
               </button>
 
               <div className="login__links">
-                <button type="button" className="btn-link" onClick={() => { setError(''); setStep('phone'); }}>
-                  ← Change number
+                <button type="button" className="btn-link" onClick={() => { setError(''); setStep('form'); }}>
+                  {isSignup ? '← Change details' : '← Back'}
                 </button>
                 <button
                   type="button"
                   className="btn-link"
                   disabled={busy}
-                  onClick={() => run(async () => { await sendCode(normalizePhone(phone)); setNotice('A new code is on its way.'); })}
+                  onClick={() => run(async () => { await resendCode(); setNotice('A new code is on its way.'); })}
                 >
                   Resend code
                 </button>

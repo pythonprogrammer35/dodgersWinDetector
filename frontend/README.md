@@ -2,8 +2,11 @@
 
 React + Vite, built as a static site (S3 + CloudFront). Two screens:
 
-- **Login** (`#/login`): name, email and mobile number → 6-digit SMS code. `src/auth.js` is a
-  **dev stub** (any 6 digits sign you in); swap in the real auth calls there.
+- **Sign in** (`#/login`): email + password → 6-digit SMS code.
+- **Create account** (`#/signup`): name, email, mobile number, password → 6-digit SMS code.
+  `src/auth.js` is a **dev stub**: accounts (no passwords) live in this browser's
+  localStorage, passwords are only length-checked, and any 6 digits work. Swap in
+  the real auth calls there.
 - **Game stats** (`#/stats`): next home game + Kalshi win probability, last
   result / discount status, season tiles, recent games, upcoming-home-games chart.
 
