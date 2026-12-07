@@ -1,30 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
 import { formatPhone } from '../auth.js';
+import usePopover from '../usePopover.js';
 
 // Username button in the top bar; opens a small account-info panel.
 export default function UserMenu({ session }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
-  const buttonRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointer = (e) => {
-      if (!rootRef.current?.contains(e.target)) setOpen(false);
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const { open, setOpen, rootRef, buttonRef } = usePopover();
 
   const name = session.name || 'Account';
   const phone = session.phone?.startsWith('+1') ? `+1 ${formatPhone(session.phone.slice(2))}` : session.phone;
