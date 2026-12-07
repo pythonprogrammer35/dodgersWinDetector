@@ -22,9 +22,10 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  if (!session || route === 'login') {
+  if (!session || route === 'login' || route === 'signup') {
     return (
       <Login
+        mode={route === 'signup' ? 'signup' : 'signin'}
         onSignedIn={(s) => {
           setSession(s);
           navigate('stats');

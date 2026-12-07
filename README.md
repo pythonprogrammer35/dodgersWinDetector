@@ -30,7 +30,7 @@ Requirements: Node.js 18+ and Python 3.11+.
    This starts the win-probability API on http://127.0.0.1:8000 and the web
    app on **http://localhost:5173**. Ctrl+C stops both.
 
-Sign-in is a development stub for now: any 6-digit code works.
+Sign-in is a development stub for now: create an account first (any password of 8+ characters), then any 6-digit code works. Accounts are saved only in your browser.
 
 
 #### HTTP API routes:
